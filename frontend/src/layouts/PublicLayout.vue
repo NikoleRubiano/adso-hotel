@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue';
-import { fetchConfig } from '@/services/configService'
+import { fetchConfig } from '@/services/configService';
 
 const site = ref({});
 const isLoding = ref(true);
@@ -8,46 +8,129 @@ const mobileMenuOpen = ref(false);
 
 const base = import.meta.env.VITE_BACKEND_URL || '';
 
-//Menu de respaldo alineado a mis rutas de router en caso de que site.menu no venga definido
+// Menu de respaldo alineado a mis rutas de router en caso de que site.menu no venga definido
 const menuItems = computed(() => {
-    if(site.value?.menu?.length){
-        return site.value.menu;
-    }
-    return [
-        {tittle: 'Inicio', path: '/'},
-        {tittle: 'Habitaciones', path: '/rooms'},
-        {tittle: 'Galeria', patgh: '/gallery'}
-    ];
+  if (Array.isArray(site.value?.menu) && site.value.menu.length) {
+    return site.value.menu.map((item) => ({
+      title: item.title || item.tittle || 'Enlace',
+      path: item.path || item.patgh || '/',
+    }));
+  }
+  return [
+    { title: 'Inicio', path: '/' },
+    { title: 'Habitaciones', path: '/rooms' },
+    { title: 'Galeria', path: '/gallery' },
+  ];
 });
 
-const resolveSocialIcon = (icon) => {
-    if(!icon) return 'fa-solid fa-globe';
-    if(icon.startsWith('fa-')) return icon;
-    const map = {
-        'bi-facebook': 'fa-brands fa-facebook-f',
-        'bi-instagram': 'fa-brands fa-instagram',
-        'bi-whatsapp': 'fa-brands fa-whatsapp',
-        'bi-twitter': 'fa-brands fa-twitter',
-        'bi-youtube': 'fa-brands fa-youtube',
-    };
-    return map[icon] || 'fa-solid fa globe';
-}
+const normalizeUrl = (url) => {
+  if (!url) return '';
+  const limpia = String(url).trim().replace(/^["']+|["']+$/g, '');
+  if (!limpia) return '';
+  if (/^https?:\/\//i.test(limpia)) return limpia;
+  return `https://${limpia}`;
+};
+
+// Limpia comillas o extrae el src si pegan todo el <iframe>
+const mapEmbedUrl = computed(() => {
+  const raw = site.value?.google_maps_embed;
+  if (!raw) return '';
+  let limpio = String(raw).trim();
+  const matchSrc = limpio.match(/src=["']([^"']+)["']/i);
+  if (matchSrc?.[1]) {
+    limpio = matchSrc[1].trim();
+  }
+  limpio = limpio.replace(/^["']+|["']+$/g, '');
+  return /^https?:\/\//i.test(limpio) ? limpio : '';
+});
+
+const resolveSocialIcon = (icon, name = '') => {
+  const n = String(name).toLowerCase().trim();
+  if (n === 'x' || n.includes('twitter')) return 'fa-brands fa-x-twitter';
+  if (n.includes('facebook')) return 'fa-brands fa-facebook-f';
+  if (n.includes('instagram')) return 'fa-brands fa-instagram';
+  if (n.includes('whatsapp')) return 'fa-brands fa-whatsapp';
+
+  if (!icon) return 'fa-solid fa-globe';
+  if (icon.startsWith('fa-')) return icon;
+
+  const map = {
+    'bi-facebook': 'fa-brands fa-facebook-f',
+    'bi-instagram': 'fa-brands fa-instagram',
+    'bi-whatsapp': 'fa-brands fa-whatsapp',
+    'bi-twitter': 'fa-brands fa-x-twitter',
+    'bi-youtube': 'fa-brands fa-youtube',
+  };
+  return map[icon] || 'fa-solid fa-globe';
+};
+
+// Une redes de JSONB + campos directos (Facebook, Instagram, WhatsApp)
+const socialLinks = computed(() => {
+  const lista = [];
+  const agregadas = new Set();
+
+  const agregar = (name, url, icon) => {
+    const finalUrl = normalizeUrl(url);
+    if (!finalUrl) return;
+    const clave = `${String(name).toLowerCase()}|${finalUrl}`;
+    if (agregadas.has(clave)) return;
+    agregadas.add(clave);
+    lista.push({
+      name: name || 'Red social',
+      url: finalUrl,
+      icon: resolveSocialIcon(icon, name),
+    });
+  };
+
+  if (Array.isArray(site.value?.social_networks)) {
+    for (const item of site.value.social_networks) {
+      agregar(item.name, item.url, item.icon);
+    }
+  }
+
+  agregar(
+    'Facebook',
+    site.value?.facebook_url || site.value?.url_facebook || site.value?.facebook,
+    'fa-brands fa-facebook-f'
+  );
+
+  agregar(
+    'Instagram',
+    site.value?.instagram_url || site.value?.url_instagram || site.value?.instagram,
+    'fa-brands fa-instagram'
+  );
+
+  const whatsappDirecto =
+    site.value?.whatsapp_url ||
+    site.value?.url_whatsapp ||
+    site.value?.whatsapp;
+
+  if (whatsappDirecto) {
+    const soloDigitos = String(whatsappDirecto).replace(/\D/g, '');
+    const waUrl = /^https?:\/\//i.test(String(whatsappDirecto).trim())
+      ? String(whatsappDirecto).trim()
+      : soloDigitos
+      ? `https://wa.me/${soloDigitos}`
+      : '';
+    agregar('WhatsApp', waUrl, 'fa-brands fa-whatsapp');
+  }
+
+  return lista;
+});
 
 onMounted(async () => {
-    try {
-        site.value = await fetchConfig();
-    }catch (error) {
-        console.log('Error al cargar configuracion globlal:', error);
-    } finally {
-        isLoding.value = false;
-    }
+  try {
+    site.value = (await fetchConfig()) || {};
+  } catch (error) {
+    console.log('Error al cargar configuracion globlal:', error);
+  } finally {
+    isLoding.value = false;
+  }
 });
-
 </script>
 
 <template>
-
-     <div class="flex flex-col min-h-screen bg-slate-50 text-slate-800">
+  <div class="flex flex-col min-h-screen bg-slate-50 text-slate-800">
     <!-- NAVBAR -->
     <header class="sticky top-0 z-50 bg-slate-900 text-white shadow-md">
       <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -75,7 +158,6 @@ onMounted(async () => {
             </span>
           </router-link>
 
-
           <!-- Enlaces Desktop -->
           <div class="hidden md:flex items-center gap-6">
             <router-link
@@ -88,7 +170,6 @@ onMounted(async () => {
               {{ item.title }}
             </router-link>
 
-
             <router-link
               to="/login"
               class="ml-2 inline-flex items-center gap-2 px-4 py-1.5 text-sm font-medium text-white border border-slate-500 rounded-lg hover:bg-sky-600 hover:border-sky-600 transition-colors"
@@ -98,7 +179,6 @@ onMounted(async () => {
             </router-link>
           </div>
 
-
           <!-- Botón Menú Móvil -->
           <div class="md:hidden">
             <button
@@ -107,14 +187,20 @@ onMounted(async () => {
               class="inline-flex items-center justify-center p-2 rounded-md text-slate-300 hover:text-white hover:bg-slate-800 focus:outline-none"
               aria-label="Abrir menú principal"
             >
-              <i :class="mobileMenuOpen ? 'fa-solid fa-xmark text-xl' : 'fa-solid fa-bars text-xl'"></i>
+              <i
+                :class="
+                  mobileMenuOpen ? 'fa-solid fa-xmark text-xl' : 'fa-solid fa-bars text-xl'
+                "
+              ></i>
             </button>
           </div>
         </div>
 
-
         <!-- Menú Desplegable Móvil -->
-        <div v-show="mobileMenuOpen" class="md:hidden pb-4 pt-2 border-t border-slate-800 space-y-1">
+        <div
+          v-show="mobileMenuOpen"
+          class="md:hidden pb-4 pt-2 border-t border-slate-800 space-y-1"
+        >
           <router-link
             v-for="item in menuItems"
             :key="item.path"
@@ -125,7 +211,6 @@ onMounted(async () => {
           >
             {{ item.title }}
           </router-link>
-
 
           <div class="pt-2 px-3">
             <router-link
@@ -141,11 +226,10 @@ onMounted(async () => {
       </nav>
     </header>
 
-
     <!-- CONTENIDO DINÁMICO -->
-<main class="grow">
-    <router-view />
-</main>
+    <main class="grow">
+      <router-view />
+    </main>
 
     <!-- FOOTER -->
     <footer class="bg-slate-900 text-slate-300 pt-12 pb-6 mt-12">
@@ -163,23 +247,27 @@ onMounted(async () => {
               Disfruta de la mejor experiencia en Puerto Asís, conectando con la naturaleza y el confort.
             </p>
 
-
             <!-- Redes Sociales -->
-            <div v-if="site.social_networks?.length" class="flex items-center gap-4 mt-4">
-              <a
-                v-for="social in site.social_networks"
-                :key="social.name"
-                :href="social.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                :aria-label="social.name"
-                class="w-9 h-9 rounded-full bg-slate-800 flex items-center justify-center text-slate-200 hover:bg-sky-600 hover:text-white transition-colors"
-              >
-                <i :class="resolveSocialIcon(social.icon)"></i>
-              </a>
+            <div v-if="socialLinks.length" class="mt-4">
+              <p class="text-xs font-medium text-slate-400 mb-2.5">
+                Descubre más en nuestras redes
+              </p>
+              <div class="flex items-center gap-3">
+                <a
+                  v-for="social in socialLinks"
+                  :key="`${social.name}-${social.url}`"
+                  :href="social.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :aria-label="social.name"
+                  :title="social.name"
+                  class="w-9 h-9 rounded-full bg-slate-800 flex items-center justify-center text-slate-200 hover:bg-sky-600 hover:text-white transition-colors"
+                >
+                  <i :class="social.icon"></i>
+                </a>
+              </div>
             </div>
           </div>
-
 
           <!-- Columna 2: Contacto -->
           <div class="md:col-span-3">
@@ -197,21 +285,24 @@ onMounted(async () => {
                 <i class="fa-solid fa-envelope text-sky-400"></i>
                 <span class="break-all">{{ site.email }}</span>
               </li>
-              <li v-if="site.check_in_time || site.check_out_time" class="pt-2 text-xs text-slate-400 border-t border-slate-800">
+              <li
+                v-if="site.check_in_time || site.check_out_time"
+                class="pt-2 text-xs text-slate-400 border-t border-slate-800"
+              >
                 <i class="fa-regular fa-clock text-sky-400 mr-1"></i>
-                Check-in: {{ site.check_in_time || '--:--' }} | Check-out: {{ site.check_out_time || '--:--' }}
+                Check-in: {{ site.check_in_time || '--:--' }} | Check-out:
+                {{ site.check_out_time || '--:--' }}
               </li>
             </ul>
           </div>
-
 
           <!-- Columna 3: Ubicación -->
           <div class="md:col-span-5">
             <h5 class="font-bold text-base text-white mb-3">Ubicación</h5>
             <div class="rounded-lg overflow-hidden shadow-md bg-slate-800 h-48">
               <iframe
-                v-if="site.google_maps_embed"
-                :src="site.google_maps_embed"
+                v-if="mapEmbedUrl"
+                :src="mapEmbedUrl"
                 class="w-full h-full border-0"
                 allowfullscreen=""
                 loading="lazy"
@@ -228,15 +319,13 @@ onMounted(async () => {
           </div>
         </div>
 
-
         <hr class="my-6 border-slate-800" />
 
-
         <p class="text-center text-xs text-slate-500">
-          © {{ new Date().getFullYear() }} {{ site.hotel_name || 'Todos los derechos reservados' }}. Todos los derechos reservados.
+          © {{ new Date().getFullYear() }}
+          {{ site.hotel_name || 'Todos los derechos reservados' }}. Todos los derechos reservados.
         </p>
       </div>
     </footer>
   </div>
-
 </template>
